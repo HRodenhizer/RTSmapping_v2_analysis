@@ -256,6 +256,13 @@ ggplot(
   aes(x = nn_dist_km)
 ) +
   geom_histogram(
+    aes(
+      y = after_stat(count) / sum(after_stat(count)),
+      # color = "Verified RTS",
+      fill = "Verified RTS"
+    )
+  ) +
+  geom_histogram(
     data = high_prob_rts_pt,
     aes(
       x = nn_dist_km,
@@ -263,15 +270,8 @@ ggplot(
       # color = "High Probability RTS",
       fill = "High Probability RTS"
     ),
+    alpha = 0.3,
     inherit.aes = FALSE
-  ) +
-  geom_histogram(
-    aes(
-      y = after_stat(count) / sum(after_stat(count)),
-      # color = "Verified RTS",
-      fill = "Verified RTS"
-    ),
-    alpha = 0.7
   ) +
   # scale_color_manual(
   #   name = "RTS Dataset",
@@ -281,7 +281,7 @@ ggplot(
   scale_fill_manual(
     name = "RTS Dataset",
     breaks = c("High Probability RTS", "Verified RTS"),
-    values = c("gray80", "darkred")
+    values = c("gray50", "darkred")
   ) +
   scale_x_continuous(
     name = "Nearest Neighbor Distance (km)",
@@ -481,48 +481,43 @@ rts_regions <- skater(
 ```
 
 ## Clean-Up
-Smooth and clip to land area:
-
-```{r}
-rts_regions_smooth <- rts_regions |>
-  smooth_shared(
-    window = 4,
-    dens = 5e4, # 50 km
-    iter = 1,
-    smooth_outer = TRUE,
-  )
-
-diag <- smooth_diagnostics(
-  rts_regions,
-  rts_regions_smooth,
-  id = ".region",
-  buffer = 1e5,
-  area_tol = 100
-)
-```
-
 
 Name regions:
-
 ```{r}
-rts_regions_smooth <- rts_regions_smooth %>%
-  arrange(X) %>%
+rts_regions_named <- rts_regions %>%
   mutate(
     # name = seq(1, n())
-    region_number = c(
-      seq(1, 7),
-      seq(7, 11),
-      11,
-      seq(11, 14)
-    ) # This clean up is manual and will not be necessary if I can get the floor argument to work in SKATER
+    # region_number = c(
+    #   seq(1, 7),
+    #   seq(7, 11),
+    #   11,
+    #   seq(11, 14)
+    # ) # This clean up is manual and will not be necessary if I can get the floor argument to work in SKATER
+    region_number = case_when(
+      .region == "14" ~ 1,
+      .region == "7" ~ 2,
+      .region == "5" ~ 3,
+      .region == "2" ~ 4,
+      .region == "3" ~ 5,
+      .region == "16" ~ 6,
+      .region == "15" ~ 7,
+      .region == "11" ~ 8,
+      .region == "12" ~ 9,
+      .region == "6" ~ 10,
+      .region == "8" ~ 11,
+      .region == "13" ~ 12,
+      .region == "9" | .region == "10" ~ 13,
+      .region == "1" ~ 14,
+      .region == "17" ~ 15,
+      .region == "4" ~ 16
+    )
   ) %>%
   summarise(
     geometry = st_union(geometry),
     .by = c(region_number)
   ) %>%
-  st_intersection(domain) %>%
   mutate(
-    name = c(
+    region_name = c(
       "Y-K Delta",
       "Alaska",
       "Yukon",
@@ -530,8 +525,10 @@ rts_regions_smooth <- rts_regions_smooth %>%
       "Peel Plateau",
       "Banks Island",
       "Candian Archipelago",
+      "E Canada",
       "Greenland W",
       "Greenland E",
+      "W Russia",
       "W Siberia",
       "Gydan & Taymyr",
       "Laptev Sea Coast",
@@ -539,7 +536,46 @@ rts_regions_smooth <- rts_regions_smooth %>%
       "E Siberia"
     ),
     .before = region_number
-  ) |>
+  )
+```
+
+Manual adjustment (easier pre-clipping to land area):
+```{r}
+# Manually move part of Canadian Archipelago region to E Canada region
+move <- rts_regions_named$geometry[7] |>
+  st_cast("POLYGON") |>
+  st_as_sf() |>
+  slice(1) |>
+  st_union()
+
+rts_regions_named$geometry[8] <- st_union(rts_regions_named$geometry[8], move)
+```
+
+
+Smooth:
+
+```{r}
+rts_regions_smooth <- rts_regions_named |>
+  smooth_shared(
+    window = 4,
+    dens = 3e4, # 50 km
+    iter = 1,
+    smooth_outer = TRUE,
+  )
+
+diag <- smooth_diagnostics(
+  rts_regions_named,
+  rts_regions_smooth,
+  id = "region_name",
+  buffer = 1e5,
+  area_tol = 100
+)
+```
+
+Clip to domain:
+```{r}
+rts_regions_smooth <- rts_regions_smooth |>
+  st_intersection(domain) %>%
   mutate(
     centroid = st_centroid(geometry),
     .before = geometry
@@ -550,29 +586,41 @@ rts_regions_smooth <- rts_regions_smooth %>%
       st_coordinates
   ) |>
   arrange(X)
+```
 
+Manual adjustments (easier post-clipping to land area):
+```{r}
 # Manually remove a part of Russian Scandinavia
-keep <- rts_regions_smooth$geometry[10] |>
+keep <- rts_regions_smooth$geometry[11] |>
   st_cast("POLYGON") |>
   st_as_sf() |>
   slice(c(1, 4)) |>
   st_union()
 
-rts_regions_smooth$geometry[10] <- keep
+rts_regions_smooth$geometry[11] <- keep
 
 # Add back in non-RTS regions
 non_rts <- domain |>
   st_difference(rts_regions_smooth |> st_union()) |>
   mutate(
-    name = "Non-RTS",
+    region_name = "Non-RTS",
     region_number = 15,
     centroid = NA,
     X = NA,
     Y = NA
   )
+```
 
+Add in non-RTS region:
+```{r}
 rts_regions_smooth <- rts_regions_smooth |>
-  bind_rows(non_rts)
+  bind_rows(non_rts) |>
+  mutate(
+    region_name = factor(
+      region_name,
+      levels = c(rts_regions_smooth |> pull(region_name), "Non-RTS")
+    )
+  )
 ```
 
 ## Visualize
@@ -582,7 +630,7 @@ ggplot() +
   geom_sf(data = world_north) +
   geom_sf(
     data = rts_regions_smooth,
-    aes(color = name, fill = name)
+    aes(color = region_name, fill = region_name)
   ) +
   scale_color_viridis(discrete = TRUE) +
   scale_fill_viridis(discrete = TRUE) +
@@ -642,16 +690,6 @@ ggplot() +
   theme_void()
 ```
 
-## Save Regions
-
-```{r}
-# st_write(
-#   rts_regions_smooth,
-#   "./01_processed_data/rts_regions.geojson",
-#   delete_dsn = TRUE
-# )
-```
-
 # Regional Characteristics
 
 ## Size and Shape by Region
@@ -664,13 +702,39 @@ CIRCLE (area compared to area of smallest circumscribing circle; need full geome
 I will start with Polsby-Popper as I have used previously due to it's simplicity.
 ```{r}
 rts_pt <- rts_pt |>
-  st_join(rts_regions_smooth |> select(name, region_lon = X, region_lat = Y)) |>
+  st_join(
+    rts_regions_smooth |>
+      select(region_name, region_lon = X, region_lat = Y)
+  ) |>
+  mutate(
+    pp = (4 * pi * area_m2) / perimeter_m^2,
+    .before = geometry
+  )
+
+coastal_rts <- rts_pt |>
+  filter(is.na(region_name)) |>
+  select(-c(region_name, region_lon, region_lat)) |>
+  st_join(
+    rts_regions_smooth |>
+      select(region_name, region_lon = X, region_lat = Y),
+    join = st_nearest_feature,
+    dist = 100
+  ) |>
   mutate(
     pp = (4 * pi * area_m2) / perimeter_m^2
   )
 
+rts_pt <- rts_pt |>
+  filter(!is.na(region_name)) |>
+  bind_rows(coastal_rts)
+
+rm(coastal_rts)
+
 high_prob_rts_pt <- high_prob_rts_pt |>
-  st_join(rts_regions_smooth |> select(name, region_lon = X, region_lat = Y)) |>
+  st_join(
+    rts_regions_smooth |>
+      select(region_name, region_lon = X, region_lat = Y)
+  ) |>
   mutate(
     pp = (4 * pi * area_m2) / perimeter_m^2
   )
@@ -682,9 +746,9 @@ rts_regions_smooth <- rts_regions_smooth |>
       summarise(
         mean_pp = mean(pp),
         mean_area_m2 = mean(area_m2),
-        .by = name
+        .by = region_name
       ),
-    by = "name"
+    by = "region_name"
   ) |>
   full_join(
     high_prob_rts_pt |>
@@ -692,28 +756,66 @@ rts_regions_smooth <- rts_regions_smooth |>
       summarise(
         mean_pp_high_prob = mean(pp),
         mean_area_m2_high_prob = mean(area_m2),
-        .by = name
+        .by = region_name
       ),
-    by = "name"
+    by = "region_name"
   )
 ```
+
+## Save Regions
+
+```{r}
+# st_write(
+#   rts_regions_smooth,
+#   "./01_processed_data/rts_regions.geojson",
+#   delete_dsn = TRUE
+# )
+```
+
 
 ### Size by Region
 
 Violin Plots
 ```{r}
-ggplot(rts_pt, aes(x = name, y = area_m2, group = name)) +
+ggplot(
+  rts_pt |>
+    filter(region_name != "Non-RTS"),
+  aes(x = region_name, y = area_m2, group = region_name)
+) +
   geom_violin() +
+  geom_point(
+    data = rts_pt |>
+      filter(n() == 1, .by = region_name),
+    aes(x = region_name, y = area_m2)
+  ) +
   scale_x_discrete(name = "Region") +
-  scale_y_continuous(name = expression("Area (m"^2 * ")"))
+  scale_y_continuous(name = expression("Area (m"^2 * ")")) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))
 
 ggplot(
   rts_pt,
-  aes(x = area_m2, y = round(region_lat, 2), group = round(region_lat, 2))
+  aes(
+    x = area_m2,
+    y = round(region_lat, 2),
+    group = round(region_lat, 2),
+    color = region_name,
+    fill = region_name
+  )
 ) +
-  geom_violin(aes(color = name, fill = name)) +
-  scale_color_viridis(name = "Region") +
-  scale_fill_viridis(name = "Region") +
+  geom_violin() +
+  geom_point(
+    data = rts_pt |>
+      filter(n() == 1, .by = region_name),
+    aes(x = area_m2, y = round(region_lat, 2))
+  ) +
+  scale_color_viridis(
+    name = "Region",
+    discrete = TRUE
+  ) +
+  scale_fill_viridis(
+    name = "Region",
+    discrete = TRUE
+  ) +
   scale_x_continuous(name = expression("Area (m"^2 * ")")) +
   scale_y_continuous(name = "Region Latitude (Centroid)")
 ```
@@ -730,10 +832,10 @@ ggplot() +
     aes(color = mean_area_m2, fill = mean_area_m2)
   ) +
   scale_color_viridis(
-    name = expression("Area (m"^2 * ")")
+    name = expression("Mean RTS Area (m"^2 * ")")
   ) +
   scale_fill_viridis(
-    name = expression("Area (m"^2 * ")")
+    name = expression("Mean RTS Area (m"^2 * ")")
   ) +
   geom_sf(
     data = world_north,
@@ -764,6 +866,13 @@ ggplot(
   aes(x = area_m2)
 ) +
   geom_histogram(
+    aes(
+      y = after_stat(count) / sum(after_stat(count)),
+      # color = "Verified RTS",
+      fill = "Verified RTS"
+    )
+  ) +
+  geom_histogram(
     data = high_prob_rts_pt,
     aes(
       x = area_m2,
@@ -771,15 +880,8 @@ ggplot(
       # color = "High Probability RTS",
       fill = "High Probability RTS"
     ),
+    alpha = 0.3,
     inherit.aes = FALSE
-  ) +
-  geom_histogram(
-    aes(
-      y = after_stat(count) / sum(after_stat(count)),
-      # color = "Verified RTS",
-      fill = "Verified RTS"
-    ),
-    alpha = 0.7
   ) +
   # scale_color_manual(
   #   name = "RTS Dataset",
@@ -789,7 +891,7 @@ ggplot(
   scale_fill_manual(
     name = "RTS Dataset",
     breaks = c("High Probability RTS", "Verified RTS"),
-    values = c("gray80", "darkred")
+    values = c("gray50", "darkred")
   ) +
   scale_x_continuous(
     name = expression("Area (km"^2 * ")"),
@@ -812,18 +914,41 @@ ggplot(
 
 Violin Plots
 ```{r}
-ggplot(rts_pt, aes(x = name, y = pp, group = name)) +
+ggplot(rts_pt, aes(x = region_name, y = pp, group = region_name)) +
   geom_violin() +
+  geom_point(
+    data = rts_pt |>
+      filter(n() == 1, .by = region_name),
+    aes(x = region_name, y = pp)
+  ) +
   scale_x_discrete(name = "Region") +
-  scale_y_continuous(name = expression("Circularity"))
+  scale_y_continuous(name = expression("Circularity")) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))
 
 ggplot(
   rts_pt,
-  aes(x = pp, y = round(region_lat, 2), group = round(region_lat, 2))
+  aes(
+    x = pp,
+    y = round(region_lat, 2),
+    group = round(region_lat, 2),
+    color = region_name,
+    fill = region_name
+  )
 ) +
-  geom_violin(aes(color = name, fill = name)) +
-  scale_color_viridis(name = "Region") +
-  scale_fill_viridis(name = "Region") +
+  geom_violin() +
+  geom_point(
+    data = rts_pt |>
+      filter(n() == 1, .by = region_name),
+    aes(x = pp, y = round(region_lat, 2))
+  ) +
+  scale_color_viridis(
+    name = "Region",
+    discrete = TRUE
+  ) +
+  scale_fill_viridis(
+    name = "Region",
+    discrete = TRUE
+  ) +
   scale_x_continuous(name = expression("Circularity")) +
   scale_y_continuous(name = "Region Latitude (Centroid)")
 ```
@@ -870,6 +995,13 @@ ggplot(
   aes(x = pp)
 ) +
   geom_histogram(
+    aes(
+      y = after_stat(count) / sum(after_stat(count)),
+      # color = "Verified RTS",
+      fill = "Verified RTS"
+    )
+  ) +
+  geom_histogram(
     data = high_prob_rts_pt,
     aes(
       x = pp,
@@ -877,15 +1009,8 @@ ggplot(
       # color = "High Probability RTS",
       fill = "High Probability RTS"
     ),
+    alpha = 0.3,
     inherit.aes = FALSE
-  ) +
-  geom_histogram(
-    aes(
-      y = after_stat(count) / sum(after_stat(count)),
-      # color = "Verified RTS",
-      fill = "Verified RTS"
-    ),
-    alpha = 0.7
   ) +
   # scale_color_manual(
   #   name = "RTS Dataset",
@@ -895,7 +1020,7 @@ ggplot(
   scale_fill_manual(
     name = "RTS Dataset",
     breaks = c("High Probability RTS", "Verified RTS"),
-    values = c("gray80", "darkred")
+    values = c("gray50", "darkred")
   ) +
   scale_x_continuous(
     name = "Circularity"
