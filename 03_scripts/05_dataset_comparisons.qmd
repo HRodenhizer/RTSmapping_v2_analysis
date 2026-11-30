@@ -488,10 +488,10 @@ hex_regions <- map(
       regions,
       largest = TRUE
     ) |>
-    select(name, X, Y) |>
+    select(region_name, X, Y) |>
     summarise(
       geometry = st_union(geometry),
-      .by = c(name, X, Y)
+      .by = c(region_name, X, Y)
     )
 )
 
@@ -518,7 +518,7 @@ region_stats <- pmap(
           list(mean = mean, sd = sd),
           na.rm = TRUE
         ),
-        .by = c(name, X, Y, geometry)
+        .by = c(region_name, X, Y, geometry)
       ) |>
       # mutate(
       #   rts_map_count_class = classify_counts(
@@ -569,6 +569,17 @@ region_stats <- pmap(
 )
 ```
 
+```{r}
+# map2(
+#   hex_regions,
+#   names(hex_regions),
+#   ~ st_write(
+#     .x,
+#     paste0("./01_processed_data/", .y, "_regions.geojson"),
+#     delete_dsn = TRUE
+#   )
+# )
+```
 
 # Visual Investigations
 
@@ -907,10 +918,9 @@ map(
 Blue indicates we found a lot of RTS in a low susceptibility area, while red indicates we found fewer RTS than the susceptibility would indicate.
 
 ```{r}
-count_arts_maps <- map2(
-  hex_grids,
-  hex_domains,
-  function(.x, .y) {
+count_arts_maps <- pmap(
+  list(hex_grids, hex_domains, hex_regions),
+  function(.x, .y, .z) {
     map_hex_grid(
       .x,
       .y,
@@ -918,14 +928,14 @@ count_arts_maps <- map2(
       label = "Mapped RTS Count/\nARTS Observation Offset"
     ) +
       geom_sf(
-        data = regions,
+        data = .z,
         color = "black",
         fill = "transparent",
         linetype = "dashed"
       ) +
       geom_sf_text(
-        data = regions,
-        aes(label = name)
+        data = .z,
+        aes(label = region_name)
       ) +
       scale_color_gradient2(
         name = "Mapped RTS Count/\nARTS Observation Offset",
@@ -1039,6 +1049,19 @@ pixel_count_plots_arts <- map(
 pixel_count_plots_arts
 ```
 
+```{r}
+# map2(
+#   pixel_count_plots_arts,
+#   names(hex_grids),
+#   ~ ggsave(
+#     paste0("./04_figures/offset_arts_pixel_counts_", .y, ".png"),
+#     .x,
+#     height = 3,
+#     width = 4
+#   )
+# )
+```
+
 #### Regional Characteristics of Offsets
 
 ```{r}
@@ -1047,14 +1070,14 @@ region_offset_plots_arts <- map(
   ~ ggplot(
     .x,
     aes(
-      x = name,
+      x = region_name,
       y = map_obs_offset_mean
     )
   ) +
     geom_hline(yintercept = 0, color = "gray50", linewidth = 0.3) +
     geom_errorbar(
       aes(
-        x = name,
+        x = region_name,
         ymin = map_obs_offset_mean - map_obs_offset_sd,
         ymax = map_obs_offset_mean + map_obs_offset_sd
       ),
@@ -1072,16 +1095,32 @@ region_offset_plots_arts <- map(
       limits = c(-4, 4),
       guide = "none"
     ) +
-    scale_x_continuous(name = "Region") +
-    scale_y_continuous(name = "Mapped RTS/\nARTS Observations Offset")
+    scale_y_continuous(name = "Mapped RTS/\nARTS Observations Offset") +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
+      axis.title.x = element_blank()
+    )
 )
 region_offset_plots_arts
+```
+
+```{r}
+# map2(
+#   region_offset_plots_arts,
+#   names(hex_grids),
+#   ~ ggsave(
+#     paste0("./04_figures/region_offsets_arts_", .y, ".png"),
+#     .x,
+#     height = 6,
+#     width = 3.25
+#   )
+# )
 ```
 
 #### Combined Figures
 
 ```{r}
-#| fig-height: 7
+#| fig-height: 8.5
 #| fig-width: 11
 
 combined_arts_offset_plots <- pmap(
@@ -1093,7 +1132,7 @@ combined_arts_offset_plots <- pmap(
   function(maps, count_plots, region_plots) {
     (maps +
       (count_plots / region_plots)) +
-      plot_layout(widths = c(2, 1))
+      plot_layout(widths = c(3, 1))
   }
 )
 combined_arts_offset_plots
@@ -1104,7 +1143,7 @@ Save fine resolution combined offset map
 # ggsave(
 #   "./04_figures/verified_rts_vs_arts_offset.jpg",
 #   combined_arts_offset_plots[["hex_grid_10k"]],
-#   height = 7,
+#   height = 8.5,
 #   width = 11,
 #   units = "in"
 # )
@@ -1191,7 +1230,7 @@ count_prob_maps <- pmap(
       ) +
       geom_sf_text(
         data = .z,
-        aes(label = name)
+        aes(label = region_name)
       ) +
       scale_color_gradient2(
         name = "Mapped RTS/\nSusceptibility Offset",
@@ -1305,6 +1344,19 @@ pixel_count_plots_prob <- map(
 pixel_count_plots_prob
 ```
 
+```{r}
+# map2(
+#   pixel_count_plots_prob,
+#   names(hex_grids),
+#   ~ ggsave(
+#     paste0("./04_figures/offset_prob_pixel_counts_", .y, ".png"),
+#     .x,
+#     height = 3,
+#     width = 4
+#   )
+# )
+```
+
 #### Regional Characteristics of Offsets
 
 ```{r}
@@ -1313,14 +1365,14 @@ region_offset_plots_prob <- map(
   ~ ggplot(
     .x,
     aes(
-      x = name,
+      x = region_name,
       y = map_prob_offset_mean
     )
   ) +
     geom_hline(yintercept = 0, color = "gray50", linewidth = 0.3) +
     geom_errorbar(
       aes(
-        x = name,
+        x = region_name,
         ymin = map_prob_offset_mean - map_prob_offset_sd,
         ymax = map_prob_offset_mean + map_prob_offset_sd
       ),
@@ -1338,16 +1390,32 @@ region_offset_plots_prob <- map(
       limits = c(-4, 4),
       guide = "none"
     ) +
-    scale_x_continuous(name = "Region") +
-    scale_y_continuous(name = "Mapped RTS/\nSusceptibility Offset")
+    scale_y_continuous(name = "Mapped RTS/\nSusceptibility Offset") +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
+      axis.title.x = element_blank()
+    )
 )
 region_offset_plots_prob
+```
+
+```{r}
+# map2(
+#   region_offset_plots_prob,
+#   names(hex_grids),
+#   ~ ggsave(
+#     paste0("./04_figures/region_offsets_prob_", .y, ".png"),
+#     .x,
+#     height = 6,
+#     width = 3.25
+#   )
+# )
 ```
 
 #### Combined Figures
 
 ```{r}
-#| fig-height: 7
+#| fig-height: 8.5
 #| fig-width: 11
 
 combined_prob_offset_plots <- pmap(
@@ -1359,7 +1427,7 @@ combined_prob_offset_plots <- pmap(
   function(maps, count_plots, region_plots) {
     maps +
       (count_plots / region_plots) +
-      plot_layout(widths = c(2, 1))
+      plot_layout(widths = c(3, 1))
   }
 )
 combined_prob_offset_plots
@@ -1370,7 +1438,7 @@ Save fine resolution combined offset map
 # ggsave(
 #   "./04_figures/verified_rts_vs_susceptibility_offset.jpg",
 #   combined_prob_offset_plots[["hex_grid_10k"]],
-#   height = 7,
+#   height = 8.5,
 #   width = 11,
 #   units = "in"
 # )
