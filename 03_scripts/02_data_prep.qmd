@@ -72,12 +72,12 @@ Most environmental predictors have already been downloaded between 43 deg N and 
 
 ```{r}
 na_files <- list.files(
-  "../../../external_datasets/last_glacial_maximum/gowan_ice_reconstruction/margins/North_America",
+  "../../../datasets/last_glacial_maximum/gowan_ice_reconstruction/margins/North_America",
   full.names = TRUE,
   pattern = "\\.gmt"
 )
 eu_files <- list.files(
-  "../../../external_datasets/last_glacial_maximum/gowan_ice_reconstruction/margins/Eurasia",
+  "../../../datasets/last_glacial_maximum/gowan_ice_reconstruction/margins/Eurasia",
   full.names = TRUE,
   pattern = "\\.gmt"
 )
@@ -114,11 +114,19 @@ ggplot() +
 
 ```{r}
 mountain_glaciers <- st_read(
-  dsn = "../../../external_datasets/last_glacial_maximum/lima_GLACIMONTIS.gdb",
+  dsn = "../../../datasets/last_glacial_maximum/lima_GLACIMONTIS.gdb",
   layer = "EmpiricallyReconstructedPaleoglaciers"
 )
 ```
 
+### Arctic Boreal Zone
+
+```{r}
+abz <- st_read(
+  "../../../datasets/tundra_and_boreal_domain/tundra_and_boreal.shp"
+) |>
+  st_transform(crs = 6931)
+```
 
 # Prep Data
 
@@ -295,7 +303,7 @@ rts_review <- rts_review_3 |>
 
 rts_review <- rts |>
   full_join(
-    rts_review ,
+    rts_review,
     by = colnames(rts)[colnames(rts) != "geometry"]
   )
 ```
@@ -598,3 +606,68 @@ st_write(
 )
 ```
 
+## Prep ABZ Data
+
+### Remove 180th Meridian Polygon Break
+
+```{r}
+abz <- abz |>
+  st_make_valid() |>
+  summarise(
+    geometry = st_union(geometry),
+    .by = BIOME_NAME
+  ) |>
+  st_transform(4326) |>
+  st_cast("POLYGON") |>
+  mutate(id = 1:n())
+
+ggplot() +
+  geom_sf(
+    data = abz,
+    aes(fill = id)
+  ) +
+  scale_fill_viridis(
+    # limits = c(1502, 1504)
+  ) # +
+# coord_sf(
+#   xlim = c(-180, -175),
+#   ylim = c(50, 55)
+# )
+
+# 1503 is kamchatka, 1631 is Wrangell East, 1632 is Wrangell West, 1635 is mainland Russia
+abz$geometry[1503] <- fix_geometry_at_origin(
+  abz$geometry[1503],
+  dist = 0.000014
+)
+abz$geometry[1631] <- fix_geometry_at_origin(
+  abz$geometry[1631],
+  dist = 0.000014
+)
+abz$geometry[1632] <- fix_geometry_at_origin(
+  abz$geometry[1632],
+  dist = 0.000014
+)
+abz$geometry[1635] <- fix_geometry_at_origin(
+  abz$geometry[1635],
+  dist = 0.000014
+)
+
+abz <- abz |>
+  select(-id) |>
+  summarise(
+    geometry = st_union(geometry),
+    .by = BIOME_NAME
+  ) |>
+  st_transform(st_crs(rts))
+
+ggplot() +
+  geom_sf(
+    data = abz,
+    aes(fill = BIOME_NAME)
+  )
+
+# st_write(
+#   abz,
+#   "./01_processed_data/abz_clean.geojson"
+# )
+```
