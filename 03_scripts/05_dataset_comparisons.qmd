@@ -39,7 +39,7 @@ theme_set(theme_bw())
 ## RTS
 
 ```{r}
-# rts_pt <- st_read("./01_processed_data/high_prob_rts_pt.geojson")
+high_prob_pt <- st_read("./01_processed_data/high_prob_rts_pt.geojson")
 # rts_poly <- st_read("./01_processed_data/high_prob_rts_poly.geojson")
 rts_pt <- st_read("./01_processed_data/verified_rts_pt.geojson")
 rts_poly <- st_read("./01_processed_data/verified_rts_poly.geojson")
@@ -241,6 +241,17 @@ hex_grids <- map(
         ),
       by = "idx"
     ) |>
+    # high prob RTS count
+    left_join(
+      high_prob_pt |>
+        st_join(.x) |>
+        st_drop_geometry() |>
+        summarise(
+          high_prob_rts_map_count = n(),
+          .by = idx
+        ),
+      by = "idx"
+    ) |>
     # observed ARTS count
     left_join(
       arts_pos_dedup |>
@@ -309,9 +320,19 @@ hex_grids <- map(
         is.na(rts_map_count) ~ 0,
         TRUE ~ rts_map_count
       ),
+      high_prob_rts_map_count = case_when(
+        is.na(high_prob_rts_map_count) ~ 0,
+        TRUE ~ high_prob_rts_map_count
+      ),
       arts_obs_count = case_when(
         is.na(arts_obs_count) ~ 0,
         TRUE ~ arts_obs_count
+      ),
+      fp_rate = (high_prob_rts_map_count - rts_map_count) /
+        high_prob_rts_map_count,
+      fp_rate = case_when(
+        is.nan(fp_rate) ~ NA,
+        TRUE ~ fp_rate
       ),
       .before = geometry
     )
@@ -356,6 +377,11 @@ map(
         geom_histogram(aes(x = rts_map_count)) +
         scale_x_continuous(trans = "log10"),
 
+      # High Prob Count (Mapped)
+      ggplot(data = .x) +
+        geom_histogram(aes(x = high_prob_rts_map_count)) +
+        scale_x_continuous(trans = "log10"),
+
       # ARTS Count (Observed)
       ggplot(data = .x) +
         geom_histogram(aes(x = arts_obs_count)) +
@@ -379,6 +405,15 @@ count_breaks <- map(
         .x |>
           filter(rts_map_count != 0) |>
           pull(rts_map_count),
+        probs = c(0.5, 0.9, 1)
+      )
+    ),
+    "high_prob_rts_map_count" = c(
+      0,
+      quantile(
+        .x |>
+          filter(high_prob_rts_map_count != 0) |>
+          pull(high_prob_rts_map_count),
         probs = c(0.5, 0.9, 1)
       )
     ),
@@ -414,6 +449,10 @@ hex_grids <- map2(
         rts_map_count,
         breaks = .y$rts_map_count
       ),
+      high_prob_rts_map_count_class = classify_counts(
+        high_prob_rts_map_count,
+        breaks = .y$high_prob_rts_map_count
+      ),
       arts_obs_count_class = classify_counts(
         arts_obs_count,
         breaks = .y$arts_obs_count
@@ -428,6 +467,10 @@ hex_grids <- map2(
     ) |>
     rowwise() |>
     mutate(
+      bi_class_high_prob = str_flatten(
+        c(rts_map_count_class, high_prob_rts_map_count_class),
+        collapse = "-"
+      ),
       bi_class_arts = str_flatten(
         c(rts_map_count_class, arts_obs_count_class),
         collapse = "-"
@@ -480,6 +523,7 @@ hex_domains <- map(
 
 # Regional Stats
 
+## Regional Stats on Hex Grid
 ```{r}
 hex_regions <- map(
   hex_grids,
@@ -581,6 +625,45 @@ region_stats <- pmap(
 # )
 ```
 
+## Merged with Smooth Regions
+
+```{r}
+regions <- regions |>
+  full_join(
+    region_stats[["hex_grid_10k"]] |>
+      st_drop_geometry() |>
+      select(
+        region_name,
+        X,
+        Y,
+        map_obs_offset_mean,
+        map_obs_offset_sd,
+        map_prob_offset_mean,
+        map_prob_offset_sd
+      ) |>
+      rename_with(
+        ~ paste0(.x, "_10k", recycle0 = TRUE),
+        .cols = c(
+          map_obs_offset_mean,
+          map_obs_offset_sd,
+          map_prob_offset_mean,
+          map_prob_offset_sd
+        )
+      ),
+    by = c("region_name", "X", "Y")
+  )
+```
+
+# (Re-)Save Regions
+
+```{r}
+# st_write(
+#   regions,
+#   "./01_processed_data/rts_regions.geojson",
+#   delete_dsn = TRUE
+# )
+```
+
 # Visual Investigations
 
 ## Mapping Prep
@@ -588,7 +671,7 @@ region_stats <- pmap(
 ### Bivariate Mapping
 ```{r}
 custom_palette_5 <- c(
-  "1-1" = "#FFFFFF",
+  "1-1" = "#E6E4D9",
   "2-1" = "#FFDCD5",
   "3-1" = "#FBB8AC",
   "4-1" = "#F39585",
@@ -616,7 +699,7 @@ custom_palette_5 <- c(
 )
 
 custom_palette_4 <- c(
-  "1-1" = "#FFFFFF",
+  "1-1" = "#E6E4D9",
   "2-1" = "#FED0C7",
   "3-1" = "#F6A192",
   "4-1" = "#E8705F",
@@ -856,6 +939,53 @@ Save fine resolution count map:
 # )
 ```
 
+## Hex Size Legends
+
+```{r}
+rts_count_hex_legend <- map2(
+  hex_grids,
+  count_breaks,
+  ~ hex_size_legend(
+    .x,
+    hex_size = 10000,
+    variable_name = "RTS Count",
+    n = 3,
+    breaks = .y$rts_map_count[2:4],
+    colors = c(
+      "#BAB08C",
+      "#9F6155",
+      "#4D0001"
+    )
+  )
+)
+
+rts_count_hex_legend
+```
+
+```{r}
+# map2(
+#   rts_count_hex_legend,
+#   names(hex_grids),
+#   ~ ggsave(
+#     paste0("./04_figures/legends/rts_count_hex_legend_", .y, ".svg"),
+#     .x,
+#     height = 1.5,
+#     width = 5.5
+#   )
+# )
+
+# map2(
+#   rts_count_hex_legend,
+#   names(hex_grids),
+#   ~ ggsave(
+#     paste0("./04_figures/legends/rts_count_hex_legend_", .y, ".png"),
+#     .x,
+#     height = 1.5,
+#     width = 5.5
+#   )
+# )
+```
+
 ## Mapped RTS Counts vs ARTS Observations
 
 ### Bivariate Maps
@@ -895,6 +1025,42 @@ Save fine resolution mapped vs ARTS bivariate map:
 #   hex_maps_bi_arts[["hex_grid_10k"]],
 #   height = 8.5,
 #   width = 8.5
+# )
+```
+
+Save a legend for use in ArcGIS:
+
+```{r}
+hex_map_arts_bi_legend <- custom_bi_legend(
+  hex_grids[["hex_grid_10k"]],
+  "rts_map_count",
+  "arts_obs_count",
+  4,
+  count_breaks[["hex_grid_10k"]]$rts_map_count,
+  count_breaks[["hex_grid_10k"]]$arts_obs_count,
+  custom_palette_4,
+  xlab = "RTS Count (Mapped)",
+  ylab = "ARTS Count (Observed)",
+  label_size = 14
+) +
+  theme(
+    plot.margin = margin(0.5, 0.5, 0.15, 0.15, unit = 'in'),
+    axis.text = element_text(size = 10)
+  )
+
+hex_map_arts_bi_legend
+
+# ggsave(
+#   "./04_figures/legends/verified_rts_vs_arts_bivariate_legend.png",
+#   hex_map_arts_bi_legend,
+#   height = 2.75,
+#   width = 2.75
+# )
+# ggsave(
+#   "./04_figures/legends/verified_rts_vs_arts_bivariate_legend.svg",
+#   hex_map_arts_bi_legend,
+#   height = 2.75,
+#   width = 2.75
 # )
 ```
 
@@ -985,8 +1151,9 @@ pixel_count_plots_arts <- map(
       )
     ) +
     scale_size_continuous(
-      name = "Pixel Count",
-      range = c(2, 10)
+      name = "Hex Grid Count",
+      range = c(2, 10),
+      breaks = breaks_with_min()
     ) +
     # scale_color_viridis(name = "Pixel Count") +
     # geom_abline(
@@ -1042,8 +1209,19 @@ pixel_count_plots_arts <- map(
       breaks = seq(1, 4),
       labels = c("Low", "", "", "High")
     ) +
-    guides(color = "legend") +
-    coord_fixed(expand = FALSE)
+    guides(
+      # color = guide_legend(override.aes = list(fill = NA))
+    ) +
+    coord_fixed(expand = FALSE) +
+    theme(
+      plot.background = element_rect(
+        color = "transparent",
+        fill = "transparent"
+      ),
+      legend.position = "bottom",
+      legend.background = element_rect(fill = "transparent"),
+      legend.key = element_rect(fill = NA)
+    )
 )
 
 pixel_count_plots_arts
@@ -1056,7 +1234,7 @@ pixel_count_plots_arts
 #   ~ ggsave(
 #     paste0("./04_figures/offset_arts_pixel_counts_", .y, ".png"),
 #     .x,
-#     height = 3,
+#     height = 4,
 #     width = 4
 #   )
 # )
@@ -1195,6 +1373,42 @@ Save fine resolution mapped vs susceptibility bivariate map:
 # )
 ```
 
+Save a legend for use in ArcGIS:
+
+```{r}
+hex_map_prob_bi_legend <- custom_bi_legend(
+  hex_grids[["hex_grid_10k"]],
+  "rts_map_count",
+  "rts_prob",
+  4,
+  count_breaks[["hex_grid_10k"]]$rts_map_count,
+  count_breaks[["hex_grid_10k"]]$rts_prob,
+  custom_palette_4,
+  xlab = "RTS Count (Mapped)",
+  ylab = "RTS Susceptibility (%)",
+  label_size = 14
+) +
+  theme(
+    plot.margin = margin(0.5, 0.5, 0.15, 0.15, unit = 'in'),
+    axis.text = element_text(size = 10)
+  )
+
+hex_map_prob_bi_legend
+
+# ggsave(
+#   "./04_figures/legends/verified_rts_vs_prob_bivariate_legend.png",
+#   hex_map_prob_bi_legend,
+#   height = 2.75,
+#   width = 2.75
+# )
+# ggsave(
+#   "./04_figures/legends/verified_rts_vs_prob_bivariate_legend.svg",
+#   hex_map_prob_bi_legend,
+#   height = 2.75,
+#   width = 2.75
+# )
+```
+
 ### Scatter Plots
 
 ```{r}
@@ -1253,7 +1467,7 @@ count_prob_maps <- pmap(
 count_prob_maps
 ```
 
-#### Pixel Counts of RTS Count/RTS Susceptibility Offsets
+#### Pixel Counts of Offsets
 
 With size scaled points:
 ```{r}
@@ -1272,7 +1486,11 @@ pixel_count_plots_prob <- map(
       # alpha = 0.5,
       inherit.aes = FALSE
     ) +
-    scale_fill_gradient2(guide = "none") +
+    scale_fill_gradient2(
+      low = ,
+      high = ,
+      guide = "none"
+    ) +
     geom_count(
       aes(
         size = after_stat(n),
@@ -1280,8 +1498,9 @@ pixel_count_plots_prob <- map(
       )
     ) +
     scale_size_continuous(
-      name = "Pixel Count",
-      range = c(2, 10)
+      name = "Hex Grid Count",
+      range = c(2, 10),
+      breaks = breaks_with_min()
     ) +
     # scale_color_viridis(name = "Pixel Count") +
     # geom_abline(
@@ -1338,7 +1557,16 @@ pixel_count_plots_prob <- map(
       labels = c("Low", "", "", "High")
     ) +
     guides(color = "legend") +
-    coord_fixed(expand = FALSE)
+    coord_fixed(expand = FALSE) +
+    theme(
+      plot.background = element_rect(
+        color = "transparent",
+        fill = "transparent"
+      ),
+      legend.position = "bottom",
+      legend.background = element_rect(fill = "transparent"),
+      legend.key = element_rect(fill = NA)
+    )
 )
 
 pixel_count_plots_prob
@@ -1351,7 +1579,7 @@ pixel_count_plots_prob
 #   ~ ggsave(
 #     paste0("./04_figures/offset_prob_pixel_counts_", .y, ".png"),
 #     .x,
-#     height = 3,
+#     height = 4,
 #     width = 4
 #   )
 # )

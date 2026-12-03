@@ -122,6 +122,16 @@ rebuild_mp <- function(g) {
   st_multipolygon(lapply(ext, \(e) c(rings[e], rings[hol[parent == e]])))
 }
 
+##### Figures
+# breaks_with_min
+breaks_with_min <- function(n = 4) {
+  function(limits) {
+    b <- scales::extended_breaks(n)(limits)
+    b <- b[b > limits[1] & b <= limits[2]] # drop default breaks at/below min or above max
+    c(limits[1], b) # prepend the observed minimum
+  }
+}
+
 ##### Mapping
 # map_hex_grid
 map_hex_grid <- function(
@@ -173,6 +183,172 @@ map_hex_grid <- function(
     theme_void()
 }
 
+# scientific_10
+scientific_10 <- function(x) {
+  parse(
+    text = paste(
+      "'\u2264'*",
+      str_replace(
+        scales::scientific_format()(x),
+        "e(\\+?)(0?)",
+        " %*% 10^"
+      )
+    )
+  )
+}
+
+# calculate_buffer
+calculate_buffer <- function(column, hex_size, min_area = 0.05) {
+  (
+    sqrt((hex_size * 2) / sqrt(3)) / 2 * 1000 # radius of a circle of size 10,000 km^2 in m
+  ) -
+    (
+      sqrt(
+        (hex_size *
+          ((column - 1) /
+            (max(column) - 1) *
+            (1 - min_area) +
+            min_area) * #
+          2) /
+          sqrt(3)
+      ) /
+        2 *
+        1000 # radius of a circle of size (10,000 km^2 * percentile of variable of interest) in m
+    )
+}
+
+# hex_size_legend
+hex_size_legend <- function(
+  dataset,
+  hex_size,
+  variable_name,
+  n,
+  breaks,
+  colors
+) {
+  hex_legend_data <- dataset |>
+    select(geometry) |>
+    slice(rep(1, n))
+  bounds <- st_bbox(hex_legend_data$geometry)
+  hex_legend_data <- hex_legend_data |>
+    mutate(
+      geometry = geometry - c(bounds$xmin, bounds$ymin),
+      count = seq(n + 1, 2),
+      geometry_scaled = st_buffer(
+        geometry,
+        dist = calculate_buffer(count, hex_size) * -1
+      ) # geometry of scaled hexagons
+    ) |>
+    rowwise() |>
+    mutate(
+      geometry_scaled = geometry_scaled - c(0, st_bbox(geometry_scaled)$ymin)
+    ) |>
+    select(count, geometry, geometry_scaled)
+
+  hex_legend_bbox <- st_bbox(hex_legend_data)
+
+  # arrow <- tibble(
+  #   x = 0 - 100000,
+  #   y = 0 + 15000,
+  #   xend = 0 - 100000,
+  #   yend = st_bbox(hex_legend_data)["ymax"] - 100000
+  # )
+
+  # Format breaks to use scientific notation if they are large
+  if (all(breaks >= 1000)) {
+    breaks <- scientific_10(breaks)
+  } else if (all(breaks <= 1)) {
+    breaks <- paste0("\u2264", format(round(breaks, 2), nsmall = 2))
+  } else {
+    breaks <- paste0("\u2264", round(breaks))
+  }
+
+  labels <- tibble(
+    x = append(rep(-20000, 2), rep(NA, n - 2), after = 1),
+    xend = append(
+      rep(
+        hex_legend_bbox["xmax"] -
+          (hex_legend_bbox["xmax"] - hex_legend_bbox["xmin"]) /
+            2,
+        2
+      ),
+      rep(NA, n - 2),
+      after = 1
+    ),
+    y = seq(
+      st_bbox(hex_legend_data$geometry_scaled[[n]])["ymax"],
+      st_bbox(hex_legend_data)["ymax"],
+      length.out = n
+    ),
+    label = breaks
+  )
+
+  size_legend <- ggplot() +
+    geom_sf(
+      data = hex_legend_data,
+      aes(
+        geometry = geometry_scaled,
+        fill = factor(count)
+      ),
+      color = "gray20",
+      # color = "gray10"
+    ) +
+    scale_fill_manual(
+      values = colors
+    ) +
+    # geom_segment(
+    #   data = arrow,
+    #   aes(
+    #     x = x,
+    #     y = y,
+    #     xend = xend,
+    #     yend = yend
+    #   ),
+    #   arrow = arrow(length = unit(3, "points"), angle = 45),
+    #   linewidth = 0.2
+    # ) +
+    geom_segment(
+      data = labels,
+      aes(
+        x = x,
+        y = y,
+        xend = xend,
+        yend = y
+      ),
+      linewidth = 0.5
+    ) +
+    geom_text(
+      data = labels,
+      aes(
+        x = x,
+        y = y,
+        label = label
+      ),
+      hjust = 1,
+      nudge_x = -10000,
+      size = 10
+    ) +
+    geom_text(
+      aes(
+        x = hex_legend_bbox["xmax"] +
+          (hex_legend_bbox["xmax"] - hex_legend_bbox["xmin"]) * 0.2,
+        y = hex_legend_bbox["ymin"] +
+          (hex_legend_bbox["ymax"] - hex_legend_bbox["ymin"]) / 2,
+        label = variable_name
+      ),
+      hjust = 0,
+      size = 12
+    ) +
+    coord_sf(clip = "off") +
+    theme_void() +
+    theme(
+      plot.margin = margin(0.1, 2.5, 0.1, 1.3, unit = "in"),
+      legend.position = "none"
+    )
+
+  return(size_legend)
+}
+
 ##### Functions for Bivariate Mapping
 # classify_counts
 # This classifies a continous variable for bivariate mapping
@@ -216,17 +392,29 @@ custom_bi_legend <- function(
       )
     )
   ) +
+    scale_x_continuous(
+      breaks = seq(1, bi_dim),
+      labels = paste0("≤", round(xbreaks))
+    ) +
+    scale_y_continuous(
+      breaks = seq(1, bi_dim),
+      labels = paste0("≤", round(ybreaks))
+    ) +
     coord_fixed(
       xlim = c(0.5, bi_dim + 0.5),
       ylim = c(0.5, bi_dim + 0.5),
-      clip = "off"
+      clip = "off",
+      expand = FALSE
     ) +
     theme(
-      plot.margin = margin(0, 0, 0, 0),
       # plot.background = element_rect(
       #   fill = fill_alpha("white", 0)
       # ),
-      plot.background = element_rect(fill = "transparent")
+      plot.background = element_rect(fill = "transparent"),
+      axis.text = element_text(color = "black", hjust = 0.5, vjust = 0.5),
+      axis.text.y = element_text(angle = 90, hjust = 0.5, vjust = 0.5),
+      # axis.ticks.length = unit(4, "pt")
+      axis.ticks = element_blank()
     )
 }
 
