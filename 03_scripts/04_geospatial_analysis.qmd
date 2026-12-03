@@ -713,7 +713,7 @@ rts_pt <- rts_pt |>
 
 coastal_rts <- rts_pt |>
   filter(is.na(region_name)) |>
-  select(-c(region_name, region_lon, region_lat)) |>
+  select(-c(region_name, region_lon, region_lat, pp)) |>
   st_join(
     rts_regions_smooth |>
       select(region_name, region_lon = X, region_lat = Y),
@@ -744,6 +744,7 @@ rts_regions_smooth <- rts_regions_smooth |>
     rts_pt |>
       st_drop_geometry() |>
       summarise(
+        rts_count = n(),
         mean_pp = mean(pp),
         mean_area_m2 = mean(area_m2),
         .by = region_name
@@ -754,6 +755,7 @@ rts_regions_smooth <- rts_regions_smooth |>
     high_prob_rts_pt |>
       st_drop_geometry() |>
       summarise(
+        high_prob_count = n(),
         mean_pp_high_prob = mean(pp),
         mean_area_m2_high_prob = mean(area_m2),
         .by = region_name
@@ -762,7 +764,7 @@ rts_regions_smooth <- rts_regions_smooth |>
   )
 ```
 
-## Save Regions
+### Save Regions
 
 ```{r}
 # st_write(
