@@ -747,6 +747,7 @@ rts_regions_smooth <- rts_regions_smooth |>
         rts_count = n(),
         mean_pp = mean(pp),
         mean_area_m2 = mean(area_m2),
+        total_area_km2 = sum(area_m2, na.rm = TRUE) / 10^6,
         .by = region_name
       ),
     by = "region_name"
