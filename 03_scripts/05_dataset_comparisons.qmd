@@ -628,30 +628,30 @@ region_stats <- pmap(
 ## Merged with Smooth Regions
 
 ```{r}
-regions <- regions |>
-  full_join(
-    region_stats[["hex_grid_10k"]] |>
-      st_drop_geometry() |>
-      select(
-        region_name,
-        X,
-        Y,
-        map_obs_offset_mean,
-        map_obs_offset_sd,
-        map_prob_offset_mean,
-        map_prob_offset_sd
-      ) |>
-      rename_with(
-        ~ paste0(.x, "_10k", recycle0 = TRUE),
-        .cols = c(
-          map_obs_offset_mean,
-          map_obs_offset_sd,
-          map_prob_offset_mean,
-          map_prob_offset_sd
-        )
-      ),
-    by = c("region_name", "X", "Y")
-  )
+# regions <- regions |>
+#   full_join(
+#     region_stats[["hex_grid_10k"]] |>
+#       st_drop_geometry() |>
+#       select(
+#         region_name,
+#         X,
+#         Y,
+#         map_obs_offset_mean,
+#         map_obs_offset_sd,
+#         map_prob_offset_mean,
+#         map_prob_offset_sd
+#       ) |>
+#       rename_with(
+#         ~ paste0(.x, "_10k", recycle0 = TRUE),
+#         .cols = c(
+#           map_obs_offset_mean,
+#           map_obs_offset_sd,
+#           map_prob_offset_mean,
+#           map_prob_offset_sd
+#         )
+#       ),
+#     by = c("region_name", "X", "Y")
+#   )
 ```
 
 # (Re-)Save Regions
