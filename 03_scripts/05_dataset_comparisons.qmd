@@ -533,6 +533,30 @@ hex_regions <- map(
       largest = TRUE
     ) |>
     select(region_name, X, Y) |>
+    mutate(
+      region_name = factor(
+        region_name,
+        levels = c(
+          "Y-K Delta",
+          "Alaska",
+          "Yukon",
+          "Coastal AK/Yukon S",
+          "Peel Plateau",
+          "Banks Island",
+          "Candian Archipelago",
+          "E Canada",
+          "Greenland W",
+          "Greenland E",
+          "W Russia",
+          "W Siberia",
+          "Gydan & Taymyr",
+          "Laptev Sea Coast",
+          "S Siberia",
+          "E Siberia",
+          "Non-RTS"
+        )
+      )
+    ) |>
     summarise(
       geometry = st_union(geometry),
       .by = c(region_name, X, Y)
@@ -1270,7 +1294,7 @@ region_offset_plots_arts <- map(
       size = 3
     ) +
     scale_fill_gradient2(
-      limits = c(-4, 4),
+      limits = c(-3, 3),
       guide = "none"
     ) +
     scale_y_continuous(name = "Mapped RTS/\nARTS Observations Offset") +
@@ -1289,8 +1313,8 @@ region_offset_plots_arts
 #   ~ ggsave(
 #     paste0("./04_figures/region_offsets_arts_", .y, ".png"),
 #     .x,
-#     height = 6,
-#     width = 3.25
+#     height = 5,
+#     width = 4
 #   )
 # )
 ```
@@ -1615,7 +1639,7 @@ region_offset_plots_prob <- map(
       size = 3
     ) +
     scale_fill_gradient2(
-      limits = c(-4, 4),
+      limits = c(-3, 3),
       guide = "none"
     ) +
     scale_y_continuous(name = "Mapped RTS/\nSusceptibility Offset") +
@@ -1634,8 +1658,8 @@ region_offset_plots_prob
 #   ~ ggsave(
 #     paste0("./04_figures/region_offsets_prob_", .y, ".png"),
 #     .x,
-#     height = 6,
-#     width = 3.25
+#     height = 5,
+#     width = 4
 #   )
 # )
 ```
