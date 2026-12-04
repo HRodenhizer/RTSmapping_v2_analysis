@@ -305,19 +305,7 @@ rts_review <- rts |>
   full_join(
     rts_review,
     by = colnames(rts)[colnames(rts) != "geometry"]
-  )
-```
-
-```{r}
-# st_write(
-#   rts_review,
-#   "./01_processed_data/rts_2025q3_20261124_hr_review_all_merged.geojson",
-#   delete_dsn = TRUE
-# )
-```
-
-```{r}
-rts_verified <- rts_review |>
+  ) |>
   mutate(
     hr_round_2 = case_when(
       hr_round_2 == 1 ~ "rts",
@@ -331,7 +319,32 @@ rts_verified <- rts_review |>
         hr_round_2 %in% c("false_positive", "unsure") ~ hr_round_2,
       TRUE ~ status
     )
-  ) |>
+  )
+```
+
+```{r}
+# st_write(
+#   rts_review,
+#   "./01_processed_data/rts_2025q3_20261124_hr_review_all_merged.geojson",
+#   delete_dsn = TRUE
+# )
+```
+
+Error matrix:
+```{r}
+error_info <- rts_review |>
+  st_drop_geometry() |>
+  filter(status != "unverified")
+error_info |>
+  summarise(
+    count = n(),
+    ratio = n() / (nrow(error_info)),
+    .by = status
+  )
+```
+
+```{r}
+rts_verified <- rts_review |>
   filter(status == "rts") |>
   mutate(rts_id = as.integer(rts_id))
 
