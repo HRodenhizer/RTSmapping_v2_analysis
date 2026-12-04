@@ -524,7 +524,7 @@ rts_regions_named <- rts_regions %>%
       "Coastal AK/Yukon S",
       "Peel Plateau",
       "Banks Island",
-      "Candian Archipelago",
+      "Canadian Archipelago",
       "E Canada",
       "Greenland W",
       "Greenland E",
